@@ -20,9 +20,10 @@ H1_MAP = {
     "infectiologie": ("Adulte", "Infectiologie"),
     "anesthesie pediatrique": ("Pédiatrie", "Anesthésie"),
     "reanimation pediatrique": ("Pédiatrie", "Réanimation"),
+    "protocoles locaux bicetre": ("Pédiatrie", "Protocoles locaux Bicêtre"),
 }
 BRANCH_ORDER = ["Pédiatrie", "Adulte", "Autres"]
-DOMAIN_ORDER = ["Anesthésie", "Réanimation", "Infectiologie"]
+DOMAIN_ORDER = ["Anesthésie", "Réanimation", "Protocoles locaux Bicêtre", "Infectiologie"]
 MAX_IMG_W = 1600
 
 
