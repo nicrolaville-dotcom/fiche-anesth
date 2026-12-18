@@ -89,10 +89,16 @@ async function renderChapter(id, sec) {
   const up = single(f.d) ? `#/${enc(f.b.name)}` : `#/${enc(f.b.name)}/${enc(f.d.name)}${f.g ? "/" + enc(f.g) : ""}`;
   setHeader(f.c.title, up);
   view.innerHTML = `<p class="muted">Chargement…</p>`;
-  let body;
-  try { body = await (await fetch(`c/${id}.html`)).text(); } catch (e) { body = "<p>Hors ligne : chapitre pas encore en cache.</p>"; }
-  const toc = f.c.sections.length > 1
-    ? `<details class="toc"><summary>Sommaire du chapitre (${f.c.sections.length})</summary>${f.c.sections.map((s) => `<a href="#/c/${id}/${s.id}">${esc(s.title)}</a>`).join("")}</details>` : "";
+  let body, sections = f.c.sections;
+  if (f.c.enc) {
+    const r = await openPrivate(id);
+    if (!r) return askPassword(id, sec);
+    body = r.html; sections = r.sections || [];
+  } else {
+    try { body = await (await fetch(`c/${id}.html`)).text(); } catch (e) { body = "<p>Hors ligne : chapitre pas encore en cache.</p>"; }
+  }
+  const toc = sections.length > 1
+    ? `<details class="toc"><summary>Sommaire du chapitre (${sections.length})</summary>${sections.map((s) => `<a href="#/c/${id}/${s.id}">${esc(s.title)}</a>`).join("")}</details>` : "";
   const pn = `<nav class="pn">${f.prev ? `<a href="#/c/${f.prev.id}">‹ ${esc(f.prev.title)}</a>` : "<span></span>"}${f.next ? `<a href="#/c/${f.next.id}">${esc(f.next.title)} ›</a>` : ""}</nav>`;
   const pages = f.c.pages || [];
   let mode = "fiche";
@@ -112,10 +118,49 @@ async function renderChapter(id, sec) {
   }));
   view.querySelectorAll(".word img").forEach((im) => im.addEventListener("click", () => zoom(im.src)));
   view.querySelectorAll(".fiche img").forEach((im) => im.addEventListener("click", () => zoom(im.src)));
+  view.querySelectorAll('.fiche a[href^="data:application/pdf"]').forEach((a) => a.addEventListener("click", (e) => {
+    e.preventDefault(); openDataPdf(a.href, a.getAttribute("download") || "fiche.pdf");
+  }));
   const hl = sessionStorage.getItem("hl"); sessionStorage.removeItem("hl");
   if (hl) highlight(view.querySelector(".fiche"), hl);
   if (sec) { const el = document.getElementById(sec); if (el) el.scrollIntoView(); }
   else if (hl) { const m = view.querySelector("mark"); if (m) m.scrollIntoView({ block: "center" }); }
+}
+
+// Fiches protégées (planning, numéros) : chiffrées AES-GCM, clé PBKDF2 du mot de passe (voir build/prive.py)
+const b64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function decryptWith(pw, e) {
+  const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pw), "PBKDF2", false, ["deriveKey"]);
+  const key = await crypto.subtle.deriveKey({ name: "PBKDF2", salt: b64(e.salt), iterations: e.iter, hash: "SHA-256" },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+  const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: b64(e.iv) }, key, b64(e.ct));
+  return JSON.parse(new TextDecoder().decode(pt));
+}
+async function openPrivate(id, pw) {
+  try { pw = pw || localStorage.getItem("mdp"); } catch (e) {}
+  if (!pw) return null;
+  try { return await decryptWith(pw, await (await fetch(`c/${id}.enc`)).json()); } catch (e) { return null; }
+}
+function askPassword(id, sec, wrong) {
+  view.innerHTML = `<form class="mdp"><p>Fiche protégée. Mot de passe (demandé une seule fois sur cet appareil) :</p>
+    <input type="password" autocomplete="current-password" autocapitalize="off" autocorrect="off" spellcheck="false">
+    ${wrong ? `<p class="err">Mot de passe incorrect.</p>` : ""}<button>Ouvrir</button></form>`;
+  const form = view.querySelector("form"), inp = form.querySelector("input");
+  inp.focus();
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const pw = inp.value.trim();
+    if (!(await openPrivate(id, pw))) return askPassword(id, sec, true);
+    try { localStorage.setItem("mdp", pw); } catch (err) {}
+    renderChapter(id, sec);
+  });
+}
+async function openDataPdf(href, name) {
+  const blob = await (await fetch(href)).blob();
+  const file = new File([blob], name, { type: "application/pdf" });
+  try { if (navigator.canShare && navigator.canShare({ files: [file] })) return await navigator.share({ files: [file] }); }
+  catch (e) { if (e.name === "AbortError") return; }
+  window.open(URL.createObjectURL(blob), "_blank");
 }
 
 function highlight(root, terms) {

@@ -1,0 +1,7 @@
+{
+  "_aide": "Fiches protégées par mot de passe. Les fichiers .enc sont produits par build/prive.py (contenu chiffré) ; ne jamais ajouter ici les fichiers en clair.",
+  "chapters": [
+    {"title": "Planning", "file": "planning.enc", "branch": "Pédiatrie", "domain": "Protocoles locaux Bicêtre"},
+    {"title": "Codes et numéros", "file": "numeros.enc", "branch": "Pédiatrie", "domain": "Protocoles locaux Bicêtre"}
+  ]
+}

@@ -537,6 +537,18 @@ def main(docxs, out):
     extra = pdf_branch(out, index, used)
     if extra:
         tree.append(extra)
+    # Fiches protégées par mot de passe (contenu chiffré par build/prive.py) : prive/prive.json
+    pcfg = ROOT / "prive" / "prive.json"
+    if pcfg.exists():
+        for c in json.loads(pcfg.read_text())["chapters"]:
+            br = next((b for b in tree if b["name"] == c["branch"]), None)
+            dom = br and next((d for d in br["domains"] if d["name"] == c["domain"]), None)
+            if not dom or "chapters" not in dom:
+                print(f"  ! partie introuvable pour {c['title']}"); continue
+            cid = slug(f"{c['branch']}-{c['domain']}-{c['title']}")
+            used.add(cid)
+            shutil.copy(ROOT / "prive" / c["file"], out / "c" / f"{cid}.enc")
+            dom["chapters"].append({"id": cid, "title": c["title"], "sections": [], "pages": [], "enc": True})
     for cfg_file in PDF_PARTS:  # PDF à ranger dans une partie existante (ex : Pédiatrie › Protocoles locaux Bicêtre)
         part = pdf_branch(out, index, used, cfg_file)
         if not part:

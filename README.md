@@ -24,6 +24,15 @@ Sortis du Word principal : leurs fiches viennent de `word/protocoles-bicetre.doc
 suivies des PDF listés dans `bicetre/bicetre.json` (ex : PEC ECBU pré-op), même format que `urgence/urgence.json`.
 Le 1er Titre 1 du Word principal, laissé vide (« : »), correspond à Anesthésie adulte.
 
+## Fiches protégées par mot de passe (Planning, Codes et numéros)
+Dans Pédiatrie › Protocoles locaux Bicêtre. Le dépôt étant public, seul le contenu **chiffré** y est mis :
+`prive/*.enc` (AES-256-GCM, clé tirée du mot de passe), listés dans `prive/prive.json`.
+L'app demande le mot de passe une fois par appareil. Pour mettre à jour (fichiers en clair jamais ajoutés au dépôt) :
+```
+PRIVE_MDP='…' python3 build/prive.py planning Planning_MOIS1.pdf Planning_MOIS2.pdf prive/planning.enc
+PRIVE_MDP='…' python3 build/prive.py numeros Codes_et_numeros.docx prive/numeros.enc
+```
+
 ## Partie Urgence (PDF tels quels)
 Les fiches de la partie **Urgence** ne viennent pas du Word : ce sont des PDF rangés dans `urgence/`
 (aides cognitives SFAR, antibioprophylaxie, intra-osseuse…). La liste est dans `urgence/urgence.json` :
