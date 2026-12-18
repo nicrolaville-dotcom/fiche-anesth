@@ -24,9 +24,10 @@ jobs:
           pip install -q pillow lxml pypdf
       - name: Générer le site
         run: |
-          DOCX=$(ls word/*.docx | head -n 1)
-          echo "Word utilisé : $DOCX"
-          python3 build/build.py "$DOCX" site
+          # word/fiches.docx = Word principal, puis les autres Word (ex : protocoles-bicetre.docx)
+          DOCX="word/fiches.docx $(ls word/*.docx | grep -v '^word/fiches.docx$' | tr '\n' ' ')"
+          echo "Word utilisés : $DOCX"
+          python3 build/build.py $DOCX site
       - uses: actions/upload-pages-artifact@v3
         with:
           path: site

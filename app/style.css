@@ -64,3 +64,7 @@ mark { background: var(--mark); color: inherit; border-radius: 2px; }
 .pdfopen { margin: -4px 0 12px; font-size: 14px; }
 .pdfopen a { color: var(--accent); font-weight: 600; }
 .fiche .pdfpages img { width: 100%; margin: 0 0 10px; border: 1px solid var(--line); border-radius: 4px; }
+.mdp { padding: 8px 0; }
+.mdp input { width: 100%; box-sizing: border-box; font-size: 17px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; margin: 6px 0 12px; }
+.mdp button { width: 100%; padding: 12px; border: 0; border-radius: 10px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; }
+.mdp .err { color: #b00020; margin: -4px 0 10px; }

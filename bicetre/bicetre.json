@@ -1,0 +1,13 @@
+{
+  "branch": "Pédiatrie",
+  "_aide": "Fiches PDF ajoutées dans Pédiatrie › Protocoles locaux Bicêtre, après les fiches du Word word/protocoles-bicetre.docx. Même format que urgence/urgence.json.",
+  "domains": [
+    {
+      "name": "Protocoles locaux Bicêtre",
+      "chapters": [
+        {"title": "PEC ECBU pré-op : chirurgie des voies urinaires (2022)", "pdf": "ecbu-preop-2022.pdf"},
+        {"title": "PEC ECBU pré-op : addendum sonde JJ", "pdf": "addendum-ecbu-sonde-jj.pdf"}
+      ]
+    }
+  ]
+}
