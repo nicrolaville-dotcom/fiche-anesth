@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Découpe le Word des fiches (styles Titre 1/2/3) en une PWA statique hors ligne.
 
-Usage : python3 build/build.py word/fiches.docx site/
+Usage : python3 build/build.py word/fiches.docx [word/autre.docx …] site/
 Dépendances : pandoc, Pillow, et LibreOffice (pour convertir les images EMF/WMF).
 """
 import hashlib, html, json, os, re, shutil, subprocess, sys, tempfile, unicodedata
@@ -14,6 +14,7 @@ APP = ROOT / "app"
 
 # Titre 1 du Word -> (branche, domaine). Clés comparées sans accents/casse/ponctuation.
 H1_MAP = {
+    "": ("Adulte", "Anesthésie"),  # 1er Titre 1 du Word laissé vide (« : ») = Anesthésie adulte
     "anesthesie": ("Adulte", "Anesthésie"),
     "reanimation": ("Adulte", "Réanimation"),
     "reanimation usc": ("Adulte", "Réanimation"),
@@ -24,6 +25,8 @@ H1_MAP = {
 }
 BRANCH_ORDER = ["Pédiatrie", "Adulte", "Urgence", "Autres"]
 URGENCE = ROOT / "urgence"  # partie URGENCE : PDF affichés tels quels, décrits dans urgence/urgence.json
+# Autres fiches PDF ajoutées dans une partie existante (même format de JSON que urgence.json)
+PDF_PARTS = [ROOT / "bicetre" / "bicetre.json"]
 DOMAIN_ORDER = ["Anesthésie", "Réanimation", "Protocoles locaux Bicêtre", "Infectiologie"]
 MAX_IMG_W = 1600
 
@@ -187,7 +190,7 @@ def run(cmd, **kw):
     return subprocess.run(cmd, check=True, capture_output=True, **kw)
 
 
-def convert_images(media_dir, out_img):
+def convert_images(media_dir, out_img, prefix=""):
     """Convertit toutes les images extraites en WebP compressées. Renvoie {chemin_source: nom_web}."""
     out_img.mkdir(parents=True, exist_ok=True)
     mapping = {}
@@ -229,13 +232,13 @@ def convert_images(media_dir, out_img):
             im = im.crop(bbox)
         if im.width > MAX_IMG_W:
             im = im.resize((MAX_IMG_W, round(im.height * MAX_IMG_W / im.width)), Image.LANCZOS)
-        name = p.stem + ".webp"
+        name = prefix + p.stem + ".webp"
         im.save(out_img / name, "WEBP", quality=78, method=5)
         mapping[str(p)] = name
     return mapping
 
 
-def word_pages(docx, out, chapters):
+def word_pages(docx, out, chapters, prefix=""):
     """Rendu exact du Word : PDF via LibreOffice, puis une image par page, rattachée aux chapitres
     grâce aux signets (titres) du PDF."""
     import pypdf
@@ -274,7 +277,7 @@ def word_pages(docx, out, chapters):
             starts.append(None); continue
         j = found + 1
         starts.append(marks[found][1])
-    pages_dir = out / "pages"; pages_dir.mkdir()
+    pages_dir = out / "pages"; pages_dir.mkdir(exist_ok=True)
     needed = set()
     for i, ch in enumerate(chapters):
         a = starts[i]
@@ -288,7 +291,7 @@ def word_pages(docx, out, chapters):
             if nxt > a and nxt_title and nxt_title[:25] in norm(head):
                 b = nxt - 1  # le chapitre suivant commence en haut de page
         b = max(a, min(b, len(reader.pages) - 1))
-        ch["pages"] = [f"p{n + 1:03d}.webp" for n in range(a, b + 1)]
+        ch["pages"] = [f"{prefix}p{n + 1:03d}.webp" for n in range(a, b + 1)]
         needed.update(range(a, b + 1))
     for n in sorted(needed):
         base = tmp / f"pg{n + 1}"
@@ -298,7 +301,7 @@ def word_pages(docx, out, chapters):
         bbox = Image.eval(im, lambda x: 255 - x).getbbox()
         if bbox:
             im = im.crop((max(0, bbox[0] - 12), max(0, bbox[1] - 12), min(im.width, bbox[2] + 12), min(im.height, bbox[3] + 12)))
-        im.save(pages_dir / f"p{n + 1:03d}.webp", "WEBP", quality=72, method=5)
+        im.save(pages_dir / f"{prefix}p{n + 1:03d}.webp", "WEBP", quality=72, method=5)
     miss = [c["title"] for c in chapters if not c["pages"]]
     print(f"  {len(needed)} pages Word" + (f" ; sans page : {miss}" if miss else ""))
 
@@ -314,12 +317,12 @@ def parse_pages(spec, n):
     return [i for i in out if 0 <= i < n]
 
 
-def pdf_branch(out, index, used):
+def pdf_branch(out, index, used, cfg_file=URGENCE / "urgence.json"):
     """Partie URGENCE : chaque fiche est un PDF (ou quelques pages d'un PDF) affiché en images,
     avec le PDF découpé à ouvrir/agrandir. Renvoie la branche pour nav.json."""
     import logging, pypdf
     logging.getLogger("pypdf").setLevel(logging.ERROR)  # avertissements sans conséquence sur certains PDF SFAR
-    cfg_file = URGENCE / "urgence.json"
+    base_dir = cfg_file.parent
     if not cfg_file.exists():
         return None
     cfg = json.loads(cfg_file.read_text())
@@ -336,7 +339,7 @@ def pdf_branch(out, index, used):
         while cid in used:
             cid, k = f"{base}-{k}", k + 1
         used.add(cid)
-        src = URGENCE / c["pdf"]
+        src = base_dir / c["pdf"]
         if src not in readers:
             readers[src] = pypdf.PdfReader(str(src))
         reader = readers[src]
@@ -394,11 +397,8 @@ def strip_tags(h):
     return re.sub(r"\s+", " ", html.unescape(h)).strip()
 
 
-def main(docx, out):
-    docx, out = Path(docx), Path(out)
-    if out.exists():
-        shutil.rmtree(out)
-    shutil.copytree(APP, out)
+def process_docx(docx, out, prefix, used, index, nav):
+    """Découpe un Word en chapitres (HTML, index de recherche, nav, pages Word)."""
     work = Path(tempfile.mkdtemp())
     media = work / "media"
     print("1/4 pandoc docx -> json")
@@ -409,7 +409,7 @@ def main(docx, out):
     api = d["pandoc-api-version"]
 
     print("2/4 images")
-    imgmap = convert_images(media, out / "img") if media.exists() else {}
+    imgmap = convert_images(media, out / "img", prefix) if media.exists() else {}
 
     print("3/4 découpage")
     chapters, cur, h1 = [], None, None
@@ -453,8 +453,6 @@ def main(docx, out):
             chapters.append(cur)
         cur["blocks"].append(b)
 
-    used, index, nav = set(), [], {}
-    (out / "c").mkdir()
     for ch in chapters:
         base = slug(f"{ch['branch']}-{ch['domain']}-{ch['title']}")
         cid, n = base, 2
@@ -505,11 +503,30 @@ def main(docx, out):
             {"id": cid, "title": ch["title"], "sections": sections, "_ch": ch})
 
     print("   pages Word")
-    word_pages(docx, out, chapters)
+    word_pages(docx, out, chapters, prefix)
     for b in nav.values():
         for lst in b.values():
             for c in lst:
-                c["pages"] = c.pop("_ch").get("pages", [])
+                if "_ch" in c:
+                    c["pages"] = c.pop("_ch").get("pages", [])
+    return chapters, len(imgmap)
+
+
+def main(docxs, out):
+    """docxs : le Word principal d'abord, puis les Word complémentaires (ex : Protocoles locaux Bicêtre)."""
+    docxs, out = [Path(x) for x in docxs], Path(out)
+    if out.exists():
+        shutil.rmtree(out)
+    shutil.copytree(APP, out)
+    used, index, nav, all_chapters, n_img = set(), [], {}, [], 0
+    (out / "c").mkdir()
+    for k, docx in enumerate(docxs):
+        print(f"== {docx.name}")
+        prefix = f"w{k + 1}-" if k else ""  # noms d'images/pages uniques entre les Word
+        chapters, n = process_docx(docx, out, prefix, used, index, nav)
+        all_chapters += chapters; n_img += n
+    chapters = all_chapters
+
 
     def order(lst, ref):
         return sorted(lst, key=lambda x: ref.index(x) if x in ref else len(ref))
@@ -520,7 +537,20 @@ def main(docx, out):
     extra = pdf_branch(out, index, used)
     if extra:
         tree.append(extra)
-        tree.sort(key=lambda b: BRANCH_ORDER.index(b["name"]) if b["name"] in BRANCH_ORDER else len(BRANCH_ORDER))
+    for cfg_file in PDF_PARTS:  # PDF à ranger dans une partie existante (ex : Pédiatrie › Protocoles locaux Bicêtre)
+        part = pdf_branch(out, index, used, cfg_file)
+        if not part:
+            continue
+        br = next((b for b in tree if b["name"] == part["name"]), None)
+        if not br:
+            tree.append(part); continue
+        for dom in part["domains"]:
+            have = next((d for d in br["domains"] if d["name"] == dom["name"]), None)
+            if have and "chapters" in dom and "chapters" in have:
+                have["chapters"] += dom["chapters"]
+            else:
+                br["domains"].append(dom)
+    tree.sort(key=lambda b: BRANCH_ORDER.index(b["name"]) if b["name"] in BRANCH_ORDER else len(BRANCH_ORDER))
     (out / "data").mkdir(exist_ok=True)
     (out / "data" / "nav.json").write_text(json.dumps(tree, ensure_ascii=False))
     (out / "data" / "search.json").write_text(json.dumps(index, ensure_ascii=False))
@@ -537,13 +567,13 @@ def main(docx, out):
     precache = [f for f in files if not f.startswith("pdf/")]
     sw = sw.replace("__VERSION__", version).replace("__FILES__", json.dumps(["./"] + precache))
     (out / "sw.js").write_text(sw)
-    (out / "data" / "version.json").write_text(json.dumps({"version": version, "source": docx.name}))
+    (out / "data" / "version.json").write_text(json.dumps({"version": version, "source": [d.name for d in docxs]}))
     (out / ".nojekyll").write_text("")
     size = sum((out / f).stat().st_size for f in files) / 1e6
-    print(f"OK : {len(chapters)} chapitres, {len(imgmap)} images, {size:.1f} Mo, version {version}")
+    print(f"OK : {len(chapters)} chapitres, {n_img} images, {size:.1f} Mo, version {version}")
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 3:
+    if len(sys.argv) < 3:
         sys.exit(__doc__)
-    main(sys.argv[1], sys.argv[2])
+    main(sys.argv[1:-1], sys.argv[-1])
