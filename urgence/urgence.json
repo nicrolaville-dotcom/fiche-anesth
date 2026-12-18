@@ -1,0 +1,39 @@
+{
+  "branch": "Urgence",
+  "_aide": "Partie URGENCE de l'app : des PDF affichés tels quels. Chaque fiche = un PDF (chemin relatif à ce dossier) et, en option, les pages à garder (\"41-42\" ou \"12,14-15\"). Un domaine a soit des \"chapters\", soit des \"groups\" (ex : Adulte / Pédiatrie) qui ont chacun leurs \"chapters\".",
+  "domains": [
+    {
+      "name": "Aides cognitives",
+      "groups": [
+        {
+          "name": "Pédiatrie",
+          "chapters": [
+            {"title": "ACR au bloc chez l'enfant", "pdf": "aides-cognitives/pediatrie/acr-bloc-enfant.pdf"},
+            {"title": "Anaphylaxie > grade II", "pdf": "aides-cognitives/pediatrie/anaphylaxie-enfant.pdf"},
+            {"title": "Laryngospasme", "pdf": "aides-cognitives/pediatrie/laryngospasme-enfant.pdf"},
+            {"title": "Hyperthermie maligne", "pdf": "aides-cognitives/pediatrie/hyperthermie-maligne-enfant.pdf"},
+            {"title": "Intoxication aux anesthésiques locaux", "pdf": "aides-cognitives/pediatrie/intoxication-anesthesiques-locaux-enfant.pdf"},
+            {"title": "Urgence vitale intra-hospitalière", "pdf": "aides-cognitives/pediatrie/urgence-vitale-intrahospitaliere-enfant.pdf"}
+          ]
+        },
+        {
+          "name": "Adulte",
+          "chapters": [
+            {"title": "Choc hémorragique per/post-opératoire", "pdf": "aides-cognitives/adulte/choc-hemorragique-perop.pdf"},
+            {"title": "Annonce d'un décès / EIG", "pdf": "aides-cognitives/adulte/annonce-deces-eig.pdf"}
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Antibioprophylaxie",
+      "groups": []
+    },
+    {
+      "name": "Voie intra-osseuse",
+      "chapters": [
+        {"title": "Pose d'une voie intra-osseuse (EZ-IO)", "pdf": "intra-osseuse.pdf"}
+      ]
+    }
+  ]
+}

@@ -22,7 +22,8 @@ H1_MAP = {
     "reanimation pediatrique": ("Pédiatrie", "Réanimation"),
     "protocoles locaux bicetre": ("Pédiatrie", "Protocoles locaux Bicêtre"),
 }
-BRANCH_ORDER = ["Pédiatrie", "Adulte", "Autres"]
+BRANCH_ORDER = ["Pédiatrie", "Adulte", "Urgence", "Autres"]
+URGENCE = ROOT / "urgence"  # partie URGENCE : PDF affichés tels quels, décrits dans urgence/urgence.json
 DOMAIN_ORDER = ["Anesthésie", "Réanimation", "Protocoles locaux Bicêtre", "Infectiologie"]
 MAX_IMG_W = 1600
 
@@ -302,6 +303,85 @@ def word_pages(docx, out, chapters):
     print(f"  {len(needed)} pages Word" + (f" ; sans page : {miss}" if miss else ""))
 
 
+def parse_pages(spec, n):
+    """"41-42" ou "12,14-15" (pages 1-indexées) -> indices 0-indexés ; vide = tout le PDF."""
+    if not spec:
+        return list(range(n))
+    out = []
+    for part in str(spec).split(","):
+        a, _, b = part.strip().partition("-")
+        out += range(int(a) - 1, int(b or a))
+    return [i for i in out if 0 <= i < n]
+
+
+def pdf_branch(out, index, used):
+    """Partie URGENCE : chaque fiche est un PDF (ou quelques pages d'un PDF) affiché en images,
+    avec le PDF découpé à ouvrir/agrandir. Renvoie la branche pour nav.json."""
+    import logging, pypdf
+    logging.getLogger("pypdf").setLevel(logging.ERROR)  # avertissements sans conséquence sur certains PDF SFAR
+    cfg_file = URGENCE / "urgence.json"
+    if not cfg_file.exists():
+        return None
+    cfg = json.loads(cfg_file.read_text())
+    branch = cfg.get("branch", "Urgence")
+    (out / "pages").mkdir(exist_ok=True)
+    (out / "pdf").mkdir(exist_ok=True)
+    tmp = Path(tempfile.mkdtemp())
+    readers, n_pages = {}, 0
+
+    def chapter(dname, gname, c):
+        nonlocal n_pages
+        base = slug("-".join(x for x in (branch, dname, gname, c["title"]) if x))
+        cid, k = base, 2
+        while cid in used:
+            cid, k = f"{base}-{k}", k + 1
+        used.add(cid)
+        src = URGENCE / c["pdf"]
+        if src not in readers:
+            readers[src] = pypdf.PdfReader(str(src))
+        reader = readers[src]
+        idx = parse_pages(c.get("pages"), len(reader.pages))
+        w = pypdf.PdfWriter()
+        for i in idx:
+            w.add_page(reader.pages[i])
+        with open(out / "pdf" / f"{cid}.pdf", "wb") as fh:
+            w.write(fh)
+        imgs, text = [], []
+        for j, i in enumerate(idx, 1):
+            box = reader.pages[i].mediabox
+            long_side = max(float(box.width), float(box.height)) / 72
+            dpi = max(150, round(1800 / long_side))  # côté long ≈ 1800 px : lisible en zoom sur iPhone
+            b = tmp / f"{cid}-{j}"
+            run(["pdftoppm", "-f", str(i + 1), "-l", str(i + 1), "-r", str(dpi), "-singlefile", "-png", str(src), str(b)])
+            name = f"u-{cid}-{j}.webp"
+            Image.open(str(b) + ".png").convert("RGB").save(out / "pages" / name, "WEBP", quality=80, method=5)
+            imgs.append(name)
+            text.append(run(["pdftotext", "-f", str(i + 1), "-l", str(i + 1), str(src), "-"]).stdout.decode(errors="ignore"))
+        n_pages += len(idx)
+        body = '<div class="pdfpages">' + "".join(
+            f'<img loading="lazy" src="pages/{x}" alt="Page {j} sur {len(imgs)}">' for j, x in enumerate(imgs, 1)) + "</div>"
+        (out / "c" / f"{cid}.html").write_text(body)
+        index.append({"c": cid, "s": "", "t": c["title"], "x": re.sub(r"\s+", " ", " ".join(text)).strip()})
+        return {"id": cid, "title": c["title"], "sections": [], "pages": [], "pdf": f"pdf/{cid}.pdf"}
+
+    domains = []
+    for d in cfg["domains"]:
+        dom = {"name": d["name"]}
+        if "groups" in d:
+            dom["groups"] = [{"name": g["name"], "chapters": [chapter(d["name"], g["name"], c) for c in g.get("chapters", [])]}
+                             for g in d["groups"]]
+            dom["groups"] = [g for g in dom["groups"] if g["chapters"]]
+            if not dom["groups"]:
+                continue
+        else:
+            dom["chapters"] = [chapter(d["name"], None, c) for c in d.get("chapters", [])]
+            if not dom["chapters"]:
+                continue
+        domains.append(dom)
+    print(f"  {branch} : {n_pages} pages PDF")
+    return {"name": branch, "domains": domains} if domains else None
+
+
 def blocks_to_html(blocks, api):
     doc = {"pandoc-api-version": api, "meta": {}, "blocks": blocks}
     r = run(["pandoc", "-f", "json", "-t", "html5", "--wrap=none"], input=json.dumps(doc).encode())
@@ -436,6 +516,11 @@ def main(docx, out):
 
     tree = [{"name": b, "domains": [{"name": dm, "chapters": nav[b][dm]} for dm in order(nav[b], DOMAIN_ORDER)]}
             for b in order(nav, BRANCH_ORDER)]
+    print("   partie PDF (urgence/)")
+    extra = pdf_branch(out, index, used)
+    if extra:
+        tree.append(extra)
+        tree.sort(key=lambda b: BRANCH_ORDER.index(b["name"]) if b["name"] in BRANCH_ORDER else len(BRANCH_ORDER))
     (out / "data").mkdir(exist_ok=True)
     (out / "data" / "nav.json").write_text(json.dumps(tree, ensure_ascii=False))
     (out / "data" / "search.json").write_text(json.dumps(index, ensure_ascii=False))

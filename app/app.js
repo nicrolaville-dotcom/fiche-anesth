@@ -17,11 +17,22 @@ async function loadIndex() {
   }
   return INDEX;
 }
+// Un domaine a soit des chapitres, soit des groupes (ex. Adulte / Pédiatrie) qui ont chacun leurs chapitres.
+const groupsOf = (d) => d.groups || [{ name: null, chapters: d.chapters }];
+const countOf = (d) => groupsOf(d).reduce((n, g) => n + g.chapters.length, 0);
+const single = (d) => !d.groups && d.chapters.length === 1; // domaine d'une seule fiche : on y va directement
+function domainHref(b, d) {
+  return single(d) ? `#/c/${d.chapters[0].id}` : `#/${enc(b.name)}/${enc(d.name)}`;
+}
 function findChapter(id) {
-  for (const b of NAV) for (const d of b.domains) {
-    const i = d.chapters.findIndex((c) => c.id === id);
-    if (i >= 0) return { b, d, c: d.chapters[i], prev: d.chapters[i - 1], next: d.chapters[i + 1] };
+  for (const b of NAV) for (const d of b.domains) for (const g of groupsOf(d)) {
+    const i = g.chapters.findIndex((c) => c.id === id);
+    if (i >= 0) return { b, d, g: g.name, c: g.chapters[i], prev: g.chapters[i - 1], next: g.chapters[i + 1] };
   }
+}
+function chapterList(chs) {
+  return `<ul class="list">${chs.map((c) => `<li><a href="#/c/${c.id}">${esc(c.title)}</a>${c.sections.length > 1
+    ? `<div class="subs">${c.sections.map((s) => `<a href="#/c/${c.id}/${s.id}">${esc(s.title)}</a>`).join("")}</div>` : ""}</li>`).join("")}</ul>`;
 }
 function setHeader(title, back) {
   titleEl.textContent = title;
@@ -37,31 +48,46 @@ async function render() {
   window.scrollTo(0, 0);
   if (parts[0] === "s") return renderSearch(parts.slice(1).join("/"));
   if (parts[0] === "c" && parts[1]) return renderChapter(parts[1], parts[2]);
+  const tile = (b) => `tile${b.name === "Urgence" ? " urg" : ""}`;
   sbox.hidden = false;
   if (!parts[0]) {
     setHeader("Fiches", null);
-    view.innerHTML = `<div class="big">${NAV.map((b) => `<a class="tile" href="#/${enc(b.name)}">${esc(b.name)}<small>${b.domains.map((d) => esc(d.name)).join(" · ")}</small></a>`).join("")}</div>`;
+    view.innerHTML = `<div class="big">${NAV.map((b) => `<a class="${tile(b)}" href="#/${enc(b.name)}">${esc(b.name)}<small>${b.domains.map((d) => esc(d.name)).join(" · ")}</small></a>`).join("")}</div>`;
     return;
   }
   const b = NAV.find((x) => x.name === parts[0]);
   if (!b) return (location.hash = "#/");
   if (!parts[1]) {
     setHeader(b.name, "#/");
-    view.innerHTML = `<div class="big">${b.domains.map((d) => `<a class="tile" href="#/${enc(b.name)}/${enc(d.name)}">${esc(d.name)}<small>${d.chapters.length} chapitres</small></a>`).join("")}</div>`;
+    view.innerHTML = `<div class="big">${b.domains.map((d) => `<a class="${tile(b)}" href="${domainHref(b, d)}">${esc(d.name)}<small>${d.groups
+      ? esc(d.groups.map((g) => g.name).join(" · ")) : single(d) ? "Fiche" : `${countOf(d)} chapitres`}</small></a>`).join("")}</div>`;
     return;
   }
   const d = b.domains.find((x) => x.name === parts[1]);
   if (!d) return (location.hash = "#/" + enc(b.name));
+  const dHref = "#/" + enc(b.name) + "/" + enc(d.name);
+  if (d.groups) {
+    const g = d.groups.find((x) => x.name === parts[2]);
+    if (!g) {
+      if (parts[2]) return (location.hash = dHref);
+      setHeader(d.name, "#/" + enc(b.name));
+      view.innerHTML = `<div class="big">${d.groups.map((g) => `<a class="${tile(b)}" href="${dHref}/${enc(g.name)}">${esc(g.name)}<small>${g.chapters.length} fiche${g.chapters.length > 1 ? "s" : ""}</small></a>`).join("")}</div>`;
+      return;
+    }
+    setHeader(`${d.name} · ${g.name}`, dHref);
+    view.innerHTML = chapterList(g.chapters);
+    return;
+  }
   setHeader(`${d.name} · ${b.name}`, "#/" + enc(b.name));
-  view.innerHTML = `<ul class="list">${d.chapters.map((c) => `<li><a href="#/c/${c.id}">${esc(c.title)}</a>${c.sections.length > 1
-    ? `<div class="subs">${c.sections.map((s) => `<a href="#/c/${c.id}/${s.id}">${esc(s.title)}</a>`).join("")}</div>` : ""}</li>`).join("")}</ul>`;
+  view.innerHTML = chapterList(d.chapters);
 }
 
 async function renderChapter(id, sec) {
   const f = findChapter(id);
   if (!f) return (location.hash = "#/");
   sbox.hidden = true;
-  setHeader(f.c.title, `#/${enc(f.b.name)}/${enc(f.d.name)}`);
+  const up = single(f.d) ? `#/${enc(f.b.name)}` : `#/${enc(f.b.name)}/${enc(f.d.name)}${f.g ? "/" + enc(f.g) : ""}`;
+  setHeader(f.c.title, up);
   view.innerHTML = `<p class="muted">Chargement…</p>`;
   let body;
   try { body = await (await fetch(`c/${id}.html`)).text(); } catch (e) { body = "<p>Hors ligne : chapitre pas encore en cache.</p>"; }
@@ -74,7 +100,7 @@ async function renderChapter(id, sec) {
   if (!pages.length || sec || sessionStorage.getItem("hl")) mode = "fiche";
   const seg = pages.length ? `<div class="seg"><button data-m="fiche">Fiche</button><button data-m="word">Page Word</button></div>` : "";
   const word = `<div class="word">${pages.map((p) => `<img loading="lazy" src="pages/${p}" alt="Page du Word">`).join("")}<p class="muted">Touchez une page pour l'agrandir.</p></div>`;
-  view.innerHTML = `<p class="crumb">${esc(f.b.name)} › ${esc(f.d.name)}</p><h1 class="ct">${esc(f.c.title)}</h1>${seg}<div class="modefiche">${toc}<article class="fiche">${body}</article></div>${pages.length ? word : ""}${pn}`;
+  view.innerHTML = `<p class="crumb">${esc(f.b.name)} › ${esc(f.d.name)}${f.g ? " › " + esc(f.g) : ""}</p><h1 class="ct">${esc(f.c.title)}</h1>${seg}${f.c.pdf ? `<p class="pdfopen"><a href="${f.c.pdf}" target="_blank" rel="noopener">Ouvrir le PDF</a> <span class="muted">· touchez une page pour l'agrandir</span></p>` : ""}<div class="modefiche">${toc}<article class="fiche">${body}</article></div>${pages.length ? word : ""}${pn}`;
   const setMode = (m) => {
     view.dataset.mode = m;
     view.querySelectorAll(".seg button").forEach((b) => b.classList.toggle("on", b.dataset.m === m));
@@ -141,7 +167,7 @@ async function renderSearch(raw) {
   view.innerHTML = `<p class="muted">${res.length}${res.length === 80 ? "+" : ""} résultat(s)</p><ul class="list res">${res.map(({ r }) => {
     const f = findChapter(r.c);
     const label = r.s ? `${f.c.title} › ${r.t}` : f.c.title;
-    return `<li><a href="#/c/${r.c}${r.s ? "/" + r.s : ""}" data-hl="${esc(terms.join(" "))}"><span>${esc(label)}</span><small class="where">${esc(f.b.name)} › ${esc(f.d.name)}</small><small>${snippet(r.x, terms)}</small></a></li>`;
+    return `<li><a href="#/c/${r.c}${r.s ? "/" + r.s : ""}" data-hl="${esc(terms.join(" "))}"><span>${esc(label)}</span><small class="where">${esc(f.b.name)} › ${esc(f.d.name)}${f.g ? " › " + esc(f.g) : ""}</small><small>${snippet(r.x, terms)}</small></a></li>`;
   }).join("")}</ul>`;
   view.querySelectorAll("a[data-hl]").forEach((a) => a.addEventListener("click", () => sessionStorage.setItem("hl", a.dataset.hl)));
 }
