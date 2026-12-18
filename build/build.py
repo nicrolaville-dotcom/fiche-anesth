@@ -532,7 +532,10 @@ def main(docx, out):
         hsh.update(f.encode()); hsh.update((out / f).read_bytes())
     version = hsh.hexdigest()[:10]
     sw = (out / "sw.js").read_text()
-    sw = sw.replace("__VERSION__", version).replace("__FILES__", json.dumps(["./"] + files))
+    # Les PDF de la partie Urgence ne sont pas pré-chargés (leurs pages le sont déjà en images, lisibles hors ligne) :
+    # ils sont téléchargés à l'ouverture puis gardés en cache.
+    precache = [f for f in files if not f.startswith("pdf/")]
+    sw = sw.replace("__VERSION__", version).replace("__FILES__", json.dumps(["./"] + precache))
     (out / "sw.js").write_text(sw)
     (out / "data" / "version.json").write_text(json.dumps({"version": version, "source": docx.name}))
     (out / ".nojekyll").write_text("")
