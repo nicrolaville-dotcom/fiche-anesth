@@ -25,7 +25,10 @@ self.addEventListener("fetch", (e) => {
   if (url.pathname.endsWith("/data/version.json")) return; // toujours réseau
   e.respondWith(
     caches.open(CACHE).then((c) =>
-      c.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).catch(() => c.match("./")))
+      c.match(e.request, { ignoreSearch: true }).then((hit) => hit || fetch(e.request).then((r) => {
+        if (r.ok && url.pathname.includes("/pdf/")) c.put(e.request, r.clone()); // PDF ouvert = gardé hors ligne
+        return r;
+      }).catch(() => c.match("./")))
     )
   );
 });
